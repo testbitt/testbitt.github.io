@@ -77,7 +77,7 @@ async function startAdmin(legacy=null){
   applyBundle(emptyUserBundleWithMasters(masters),true);
   cloudUser=null;adminSelectedUser='';configureRoleUI();renderAdminOverview();
   setCloudSync('พร้อมใช้งาน','ok');setTimeout(()=>setCloudSync(''),1000);
- }catch(e){setCloudSync('โหลดข้อมูล Admin ไม่สำเร็จ','bad');throw e}
+ }catch(e){setCloudSync('โหลดข้อมูล Admin ไม่สำเร็จ','bad');cloudReady=false;throw e}
 }
 async function startUser(){
  showApp();configureRoleUI();setCloudSync('กำลังโหลดข้อมูลล่าสุด...','loading');
@@ -111,6 +111,7 @@ async function startUser(){
    return;
   }
   setCloudSync('โหลดข้อมูลไม่สำเร็จ','bad');
+  cloudReady=false;
   throw e;
  }
 }
