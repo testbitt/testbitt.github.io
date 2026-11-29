@@ -3,13 +3,15 @@
 const API='https://jbagitudrjpentdneiju.supabase.co/functions/v1/kamu-inventory-api';
 let cloudRole='',cloudToken='',cloudUser=null,cloudReady=false,adminUsers=[],adminLogs=[],adminSelectedUser='';
 let baseReadCloud=read,baseSaveCloud=save;
-const CLOUD_ROLE_KEY='kamuInvCloudRole',CLOUD_TOKEN_KEY='kamuInvCloudToken';
+const CLOUD_ROLE_KEY='kamuInvCloudRole',CLOUD_TOKEN_KEY='kamuInvCloudToken',CLOUD_USER_KEY='kamuInvCloudUser';
 function escCloud(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')}
 function fmtDate(v){if(!v)return'-';try{return new Date(v).toLocaleString('th-TH')}catch{return String(v)}}
 function cloudError(code){const m={INVALID_LOGIN:'Username หรือ Password ไม่ถูกต้อง',USERNAME_EXISTS:'Username นี้ถูกใช้แล้ว',USER_LIMIT_REACHED:'ครบจำนวนผู้ใช้งาน 20 คนแล้ว',USERNAME_LENGTH:'Username ต้องมี 2–40 ตัวอักษร',PASSWORD_LENGTH:'Password ต้องมีอย่างน้อย 4 ตัวอักษร',UNAUTHORIZED:'Session หมดอายุ กรุณา Login ใหม่',SERVER_ERROR:'ระบบ Cloud มีปัญหา กรุณาลองใหม่',INVALID_DATASET:'ประเภทข้อมูลไม่ถูกต้อง'};return m[code]||code||'เกิดข้อผิดพลาด'}
 async function api(action,data={},token=cloudToken){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify({action,...data})});let out={};try{out=await r.json()}catch{}if(!r.ok||out.ok===false){const e=new Error(cloudError(out.error)||`HTTP ${r.status}`);e.code=out.error;e.payload=out;throw e}return out}
 function saveSession(role,token){cloudRole=role;cloudToken=token;localStorage.setItem(CLOUD_ROLE_KEY,role);localStorage.setItem(CLOUD_TOKEN_KEY,token)}
-function clearSession(){cloudRole='';cloudToken='';cloudUser=null;cloudReady=false;localStorage.removeItem(CLOUD_ROLE_KEY);localStorage.removeItem(CLOUD_TOKEN_KEY)}
+function rememberCloudUser(user){cloudUser=user||cloudUser;if(cloudUser)try{localStorage.setItem(CLOUD_USER_KEY,JSON.stringify({id:cloudUser.id||'',username:cloudUser.username||'',created_at:cloudUser.created_at||'',last_login_at:cloudUser.last_login_at||''}))}catch{}}
+function readRememberedCloudUser(){try{return JSON.parse(localStorage.getItem(CLOUD_USER_KEY)||'null')}catch{return null}}
+function clearSession(){cloudRole='';cloudToken='';cloudUser=null;cloudReady=false;localStorage.removeItem(CLOUD_ROLE_KEY);localStorage.removeItem(CLOUD_TOKEN_KEY);localStorage.removeItem(CLOUD_USER_KEY)}
 function clearLocalCounts(){for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.startsWith('count:'))localStorage.removeItem(k)}}
 const CLOUD_BUNDLE_CACHE_PREFIX='kamuInvCloudBundle:';
 function cloudBundleCacheKey(user=cloudUser){const id=T(user?.id||user?.username||'');return id?CLOUD_BUNDLE_CACHE_PREFIX+id:''}
@@ -38,7 +40,7 @@ async function loginSubmit(e){
  authMsg('กำลังตรวจสอบ Username / Password...');
  try{
   const x=await api('login',{username:$('#cloudLoginUser').value,password:$('#cloudLoginPass').value},'');
-  saveSession('user',x.token);cloudUser=x.user;
+  saveSession('user',x.token);rememberCloudUser(x.user);
   startUser().catch(err=>{console.warn(err);if(!cloudReady){clearSession();showAuth();authMsg(err.message)}});
   authMsg('');
  }catch(err){authMsg(err.message)}
@@ -95,7 +97,7 @@ async function startUser(){
  try{
   await cachePromise;
   const x=await cloudPromise;
-  cloudUser=x.user||cloudUser;
+  rememberCloudUser(x.user||cloudUser);
   applyBundle(x,false);
   configureRoleUI();
   writeCloudBundleCache(x,cloudUser);
@@ -123,7 +125,7 @@ const renderCloudBase=render;render=function(){renderCloudBase();installCountClo
 async function restoreSession(){
  ensureAuthUI();const role=localStorage.getItem(CLOUD_ROLE_KEY)||'',token=localStorage.getItem(CLOUD_TOKEN_KEY)||'';
  if(!role||!token){showAuth();return}
- cloudRole=role;cloudToken=token;
+ cloudRole=role;cloudToken=token;if(role==='user')cloudUser=readRememberedCloudUser();
  try{
   if(role==='admin')startAdmin().catch(e=>{console.warn(e);clearSession();showAuth()});
   else startUser().catch(e=>{console.warn(e);clearSession();showAuth()});
