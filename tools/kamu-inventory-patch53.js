@@ -4,7 +4,7 @@
   const ROLE=()=>localStorage.getItem('kamuInvCloudRole')||'';
   const TOKEN=()=>localStorage.getItem('kamuInvCloudToken')||'';
   const T2=v=>String(v??'').trim();
-  const N2=v=>{const n=Number(String(v??'').replace(/,/g,''));return Number.isFinite(n)?n:null};
+  const N2=v=>{const s=String(v??'').trim().replace(/,/g,'');if(!s)return null;const n=Number(s);return Number.isFinite(n)?n:null};
   if(!Array.isArray(S.whInvoice))S.whInvoice=[];
 
   async function api(action,data={}){
