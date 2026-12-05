@@ -18,6 +18,9 @@
     for(const r of S.item||[]){
       const c=T(V(r,'wh')),n=T(V(r,'whn'));if(c&&!m.has(c))m.set(c,n||'');
     }
+    for(const r of S.whInvoice||[]){
+      const c=T(r.branch_code);if(c&&!m.has(c))m.set(c,'');
+    }
     return [...m.entries()].map(([code,name])=>({code,name})).sort((a,b)=>a.code.localeCompare(b.code,'en',{numeric:true}));
   }
   function branchLabel(b){
