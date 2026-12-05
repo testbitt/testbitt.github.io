@@ -284,7 +284,7 @@
   PAGE_RENDER.kamuWhInvoice=()=>{
     const b=$('#whBranch')?.value||'',q=K($('#whSearch')?.value||''),m=new Map();
     for(const r of S.whInvoice||[]){
-      if(b&&T(r.branch_code)!==b)continue;const c=code(r.code);if(!c||!q?false:!K(c+' '+r.description).includes(q)){}
+      if(b&&T(r.branch_code)!==b)continue;const c=code(r.code);if(!c)continue;
       if(q&&!K(c+' '+T(r.description)).includes(q))continue;
       const key=c+'\u0001'+T(r.unit)+'\u0001'+T(r.branch_code);let x=m.get(key);
       if(!x){x={code:c,description:T(r.description),unit:T(r.unit),qty:0,count:0,date:'',branch:T(r.branch_code)};m.set(key,x)}
@@ -298,6 +298,7 @@
   function renderActiveReport(){
     const active=document.querySelector('.kamu-report-page.active');if(active&&PAGE_RENDER[active.id])PAGE_RENDER[active.id]();
   }
+  window.kamuRenderYotheParity=renderActiveReport;
 
   function activateNew(id){
     $$('.tab').forEach(x=>x.classList.remove('active'));
@@ -407,5 +408,5 @@
   document.addEventListener('kamu:data-ready',()=>setTimeout(()=>{fillBranch($('#ovBranch'),true);fillBranch($('#iuBranch'));fillBranch($('#ruBranch'));fillBranch($('#suBranch'));fillBranch($('#asBranch'),true);fillBranch($('#sfBranch'));fillBranch($('#sbBranch'));fillBranch($('#cvBranch'));fillBranch($('#isBranch'),true);fillBranch($('#whBranch'),true);renderActiveReport()},120));
   document.addEventListener('click',e=>{const t=e.target?.closest?.('.tab[data-p]');if(t)setTimeout(()=>setActiveNav(t.dataset.p),0)},true);
 
-  const v=document.querySelector('.version');if(v){const fresh=v.cloneNode(false);fresh.textContent='Version 3.44 • Yothe Menu Parity';v.replaceWith(fresh)}
+  const v=document.querySelector('.version');if(v){const fresh=v.cloneNode(false);fresh.textContent='Version 3.44 • Public Multi‑User Cloud';v.replaceWith(fresh)}
 })();
