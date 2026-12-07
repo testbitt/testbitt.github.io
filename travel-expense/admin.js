@@ -51,7 +51,7 @@
             <div class="f"><label>เดือน</label><input type="month" id="trMonth"></div>
             <div class="f"><label>วันที่เริ่มต้น</label><input type="date" id="trStart"></div>
             <div class="f"><label>วันที่สิ้นสุด</label><input type="date" id="trEnd"></div>
-            <div class="f"><label>รหัสพนักงาน</label><input id="trEmployee" inputmode="numeric" placeholder="ระบุรหัส"></div>
+            <div class="f"><label>รหัสพนักงาน</label><input id="trEmployee" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="ระบุรหัส เช่น DVT-Y223"></div>
             <div class="f"><label>สาขา</label><input id="trBranch" placeholder="ระบุสาขา"></div>
           </div>
           <div class="admin-actions"><button type="button" class="btn" id="trReset">ล้าง Filter</button><button type="button" class="btn primary" id="trSearch">ค้นหาค่าเดินทาง</button></div>
@@ -67,7 +67,7 @@
             <div class="f"><label>เดือน</label><input type="month" id="aoMonth"></div>
             <div class="f"><label>วันที่เริ่มต้น</label><input type="date" id="aoStart"></div>
             <div class="f"><label>วันที่สิ้นสุด</label><input type="date" id="aoEnd"></div>
-            <div class="f"><label>รหัสพนักงาน</label><input id="aoEmployee" inputmode="numeric" placeholder="ระบุรหัส"></div>
+            <div class="f"><label>รหัสพนักงาน</label><input id="aoEmployee" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="ระบุรหัส เช่น DVT-Y223"></div>
             <div class="f"><label>สาขา</label><input id="aoBranch" placeholder="ระบุสาขา"></div>
           </div>
           <div class="admin-actions"><button type="button" class="btn" id="aoReset">ล้าง Filter</button><button type="button" class="btn primary" id="aoSearch">ค้นหา OT</button></div>
@@ -104,7 +104,7 @@
   const reportCache={travel:{rows:null,ts:0},ot:{rows:null,ts:0}};
   const REPORT_CACHE_MS=60000;
 
-  function gvizTable(sheetName){
+  function gvizTable(sheetName,range='',headers=1){
     return new Promise((resolve,reject)=>{
       const cb='__kamuGviz_'+Date.now()+'_'+Math.random().toString(36).slice(2);
       const script=document.createElement('script');
@@ -133,7 +133,8 @@
       const tqx='out:json;responseHandler:'+cb;
       script.src='https://docs.google.com/spreadsheets/d/'+REPORT_SHEET_ID+
         '/gviz/tq?sheet='+encodeURIComponent(sheetName)+
-        '&headers=1&tqx='+encodeURIComponent(tqx)+'&_='+Date.now();
+        (range?'&range='+encodeURIComponent(range):'')+
+        '&headers='+encodeURIComponent(headers)+'&tqx='+encodeURIComponent(tqx)+'&_='+Date.now();
       document.head.appendChild(script);
     });
   }
@@ -174,10 +175,39 @@
     return ctext(row,i);
   }
 
+  function normalizeEmployeeId(v){
+    return String(v??'').trim().toUpperCase().replace(/\s*-\s*/g,'-').replace(/\s+/g,'');
+  }
+  async function gvizCellText(sheetName,a1){
+    const table=await gvizTable(sheetName,a1,0);
+    const row=table&&table.rows&&table.rows[0];
+    return normalizeEmployeeId(ctext(row,0));
+  }
+  async function hydrateMissingEmployeeIds(type,rows){
+    const sheetName=type==='travel'?'Travel Expense':'OT Record';
+    const idCol=type==='travel'?'F':'C';
+    const targets=rows.filter(r=>!r.employeeId&&r.employeeName&&r._sheetRow);
+    const concurrency=6;
+    let cursor=0;
+    async function worker(){
+      while(cursor<targets.length){
+        const i=cursor++;
+        const r=targets[i];
+        try{
+          const id=await gvizCellText(sheetName,idCol+r._sheetRow);
+          if(id)r.employeeId=id;
+        }catch(_){}
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(concurrency,targets.length)},()=>worker()));
+    return rows;
+  }
+
   function parseTravelTable(table){
-    return (table.rows||[]).map(r=>({
+    return (table.rows||[]).map((r,idx)=>({
+      _sheetRow:idx+2,
       timestamp:ctext(r,0),recordId:ctext(r,1),date:cdate(r,2),
-      origin:ctext(r,3),destination:ctext(r,4),employeeId:ctext(r,5),
+      origin:ctext(r,3),destination:ctext(r,4),employeeId:normalizeEmployeeId(ctext(r,5)),
       employeeName:ctext(r,6),transportType:ctext(r,7),
       distanceOut:cnum(r,8),receiptOutUrl:ctext(r,9),distanceBack:cnum(r,10),
       receiptBackUrl:ctext(r,11),totalKm:cnum(r,12),amount:cnum(r,13),
@@ -185,8 +215,9 @@
     })).filter(r=>r.date||r.recordId||r.employeeId);
   }
   function parseOTTable(table){
-    return (table.rows||[]).map(r=>({
-      timestamp:ctext(r,0),recordId:ctext(r,1),employeeId:ctext(r,2),
+    return (table.rows||[]).map((r,idx)=>({
+      _sheetRow:idx+2,
+      timestamp:ctext(r,0),recordId:ctext(r,1),employeeId:normalizeEmployeeId(ctext(r,2)),
       employeeName:ctext(r,3),branch:ctext(r,4),date:cdate(r,5),
       startTime:ctime(r,6),endTime:ctime(r,7),hours:cnum(r,8),
       otType:ctext(r,9),reason:ctext(r,10),status:ctext(r,11)
@@ -200,11 +231,10 @@
     cache.rows=rows;cache.ts=Date.now();
     return rows;
   }
-  function matchReport(r,f,type){
+  function matchReportBase(r,f,type){
     if(f.month&&String(r.date||'').slice(0,7)!==f.month)return false;
     if(f.start&&String(r.date||'')<f.start)return false;
     if(f.end&&String(r.date||'')>f.end)return false;
-    if(f.employee&&String(r.employeeId||'').trim().toUpperCase()!==f.employee.trim().toUpperCase())return false;
     if(f.branch){
       const b=f.branch.trim().toUpperCase();
       if(type==='travel'){
@@ -213,13 +243,21 @@
     }
     return true;
   }
+  function matchEmployeeId(r,f){
+    return !f.employee||normalizeEmployeeId(r.employeeId)===normalizeEmployeeId(f.employee);
+  }
+  async function filteredRows(type,all,f){
+    const candidates=all.filter(r=>matchReportBase(r,f,type));
+    await hydrateMissingEmployeeIds(type,candidates);
+    return candidates.filter(r=>matchEmployeeId(r,f));
+  }
 
   async function searchTravel(){
     const f=filters('tr');if(!hasFilter(f)){clearTravel();return alert('กรุณาเลือก Filter ค่าเดินทางอย่างน้อย 1 รายการ');}if(!validDates(f))return;
     $('trSearch').disabled=true;$('trStatus').textContent='⏳ กำลังโหลดข้อมูลค่าเดินทาง...';
     try{
       const all=await reportRows('travel');
-      travelRows=all.filter(r=>matchReport(r,f,'travel')).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.recordId).localeCompare(String(a.recordId)));
+      travelRows=(await filteredRows('travel',all,f)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.recordId).localeCompare(String(a.recordId)));
       const km=travelRows.reduce((sum,r)=>sum+Number(r.totalKm||0),0),amount=travelRows.reduce((sum,r)=>sum+Number(r.amount||0),0);
       $('trCount').textContent=travelRows.length.toLocaleString('th-TH');$('trKm').textContent=num(km)+' กม.';$('trAmount').textContent=num(amount)+' บาท';
       $('trBody').innerHTML=travelRows.length?travelRows.map(r=>`<tr><td>${esc(r.timestamp||'-')}</td><td>${esc(r.date)}</td><td>${esc(r.recordId)}</td><td>${esc(r.employeeId)}</td><td>${esc(r.employeeName)}</td><td>${esc(r.origin)} → ${esc(r.destination)}</td><td>${esc(r.travelReason||'-')}</td><td>${esc(r.transportType)}</td><td>${num(r.totalKm)} กม.</td><td>${num(r.amount)} บาท</td><td>${esc(r.status||'-')}</td></tr>`).join(''):'<tr><td colspan="11" class="summary-empty">ไม่พบข้อมูลตาม Filter</td></tr>';
@@ -232,7 +270,7 @@
     $('aoSearch').disabled=true;$('aoStatus').textContent='⏳ กำลังโหลดข้อมูล OT...';
     try{
       const all=await reportRows('ot');
-      otRows=all.filter(r=>matchReport(r,f,'ot')).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.recordId).localeCompare(String(a.recordId)));
+      otRows=(await filteredRows('ot',all,f)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.recordId).localeCompare(String(a.recordId)));
       const comp=otRows.reduce((sum,r)=>/ชดชั่วโมง/i.test(String(r.otType||''))?sum+Number(r.hours||0):sum,0);
       const paid=otRows.reduce((sum,r)=>/ทำจ่ายเงิน/i.test(String(r.otType||''))?sum+Number(r.hours||0):sum,0);
       const total=otRows.reduce((sum,r)=>sum+Number(r.hours||0),0);
